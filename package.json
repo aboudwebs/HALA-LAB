@@ -1,0 +1,1 @@
+{"type":"module","private":true,"scripts":{"start":"node server.mjs","test":"node db/test.mjs && node test.mjs"},"dependencies":{"pg":"8.13.1"},"devDependencies":{"@electric-sql/pglite":"0.2.17"}}
