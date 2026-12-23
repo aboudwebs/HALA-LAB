@@ -1,6 +1,6 @@
 const $=id=>document.getElementById(id);
 const fmt=p=>(p/100).toLocaleString('en-US',{maximumFractionDigits:2})+' ج.م';
-const errors={bad_phone:'رقم الموبايل غير صحيح. صححه أو اتركه فارغاً.',bad_recovery:'الرابط غير صالح أو استُخدم من قبل. اطلب رابطاً جديداً من الإدارة.',bad_registration_token:'رابط التسجيل غير صالح. امسح رمز التسجيل لدى الاستقبال.',too_many:'محاولات كثيرة. حاول بعد قليل.',bad_name:'اكتب اسمك (حرفان على الأقل).'};
+const errors={already_registered:'أُنشئت هذه البطاقة من قبل. استخدم رابط الاستعادة أو راجع الإدارة.',bad_phone:'رقم الموبايل غير صحيح. صححه أو اتركه فارغاً.',bad_recovery:'الرابط غير صالح أو استُخدم من قبل. اطلب رابطاً جديداً من الإدارة.',bad_registration_token:'رابط التسجيل غير صالح. امسح رمز التسجيل لدى الاستقبال.',too_many:'محاولات كثيرة. حاول بعد قليل.',bad_name:'اكتب اسمك (حرفان على الأقل).'};
 const token=new URLSearchParams(location.search).get('t');
 async function load(){
  const r=await fetch('/api/card');$('join').hidden=$('card').hidden=true;

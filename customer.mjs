@@ -1,13 +1,15 @@
 import http from 'node:http'; import fs from 'node:fs'; import crypto from 'node:crypto'; import {fileURLToPath} from 'node:url';
 import {phone} from './phone.mjs';
+import {isProd,proxyHops} from './config.mjs';
+import {limiter,clientIp} from './limit.mjs';
 import QRCode from 'qrcode'; import {openDb} from './server.mjs';
 const read=p=>fs.readFileSync(new URL(p,import.meta.url),'utf8');
 export const sha=t=>crypto.createHash('sha256').update(t).digest('hex');
-const cookie=s=>`c=${s}; HttpOnly; SameSite=Lax; Path=/; Max-Age=31536000${process.env.NODE_ENV==='production'?'; Secure':''}`;
-const rand=()=>crypto.randomBytes(24).toString('base64url'), prod=process.env.NODE_ENV==='production';
+const cookie=s=>`c=${s}; HttpOnly; SameSite=Lax; Path=/; Max-Age=31536000${isProd(process.env)?'; Secure':''}`;
+const rand=()=>crypto.randomBytes(24).toString('base64url'), prod=isProd(process.env);
 export function customerApp(db){
- const hits=new Map(), one=async(s,p)=>(await db.query(s,p)).rows[0];
- const over=(k,max)=>{const now=Date.now();let a=hits.get(k);if(!a||a.until<now)hits.set(k,a={n:0,until:now+6e5});return ++a.n>max};
+ const lim=limiter(), hops=proxyHops(process.env), one=async(s,p)=>(await db.query(s,p)).rows[0];
+ const over=(k,max)=>lim.hit(k,6e5)>max;
  return http.createServer(async(req,res)=>{
   const send=(code,body,extra={},type='application/json')=>{res.writeHead(code,{'content-type':type+'; charset=utf-8','x-robots-tag':'noindex, nofollow','cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer','content-security-policy':"default-src 'self'; img-src data:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; frame-ancestors 'none'",...extra});res.end(type==='application/json'?JSON.stringify(body):body)};
   const fail=(code,error)=>send(code,{error});
@@ -23,7 +25,7 @@ export function customerApp(db){
     if(req.headers['content-type']!=='application/json'||(o&&new URL(o).host!==req.headers.host))return fail(403,'forbidden');
     let raw='';for await(const c of req){raw+=c;if(raw.length>2000)return fail(413,'too_large')}
     const b=JSON.parse(raw), name=String(b.name??'').trim(), token=sha(String(b.token??''));
-    const ip=String(req.headers['x-forwarded-for']??req.socket.remoteAddress).split(',')[0];
+    const ip=clientIp(req,hops);
     if(over('ip:'+ip,10)||over('t:'+token,100))return fail(429,'too_many');
     if(path==='/api/recover'){
      const s=rand(),r=rand(),{id}=await one('select use_recovery($1,$2,$3) id',[token,sha(s),sha(r)]);
@@ -44,7 +46,7 @@ export function customerApp(db){
    }
    if(req.method==='GET'&&path==='/api/card'){
     const s=/(?:^|; )c=([\w-]+)/.exec(req.headers.cookie??'')?.[1];
-    const c=s&&await one('select c.id,c.name,c.member_no,c.qr_token from customer_sessions x join customers c on c.id=x.customer_id where x.token_hash=$1 and c.is_active',[sha(s)]);
+    const c=s&&await one('select c.id,c.name,c.member_no,c.qr_token from customer_sessions x join customers c on c.id=x.customer_id where x.token_hash=$1 and x.expires_at>now() and c.is_active',[sha(s)]);
     if(!c)return fail(401,'no_card');
     const {balance}=await one('select coalesce(sum(amount),0) balance from cashback_ledger where customer_id=$1',[c.id]);
     const {rows}=await db.query('select kind,amount,created_at from cashback_ledger where customer_id=$1 order by id desc limit 20',[c.id]);
@@ -52,6 +54,7 @@ export function customerApp(db){
    }
    fail(404,'not_found');
   }catch(e){
+   if(e.message==='already_registered')return fail(409,e.message);
    if(e.message==='bad_registration_token')return fail(403,e.message);
    if(['bad_name','bad_phone'].includes(e.message))return fail(400,e.message);
    console.error(e.message);fail(500,'server_error')}

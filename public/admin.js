@@ -2,7 +2,7 @@ const $=id=>document.getElementById(id);
 const el=(tag,props={},...kids)=>{const e=Object.assign(document.createElement(tag),props);e.append(...kids.filter(k=>k!=null));return e};
 const money=v=>(Number(v)/100).toLocaleString('en-US',{maximumFractionDigits:2})+' ج.م';
 const STATUS={paid:'مدفوعة',review:'قيد المراجعة',cancelled:'ملغاة',refunded:'مستردة'};
-const errors={bad_input:'راجع البيانات المدخلة.',bad_amount:'اكتب النسبة بالأرقام الإنجليزية.',duplicate:'الاسم مستخدم من قبل.',self_change:'لا يمكنك تعطيل حسابك.',reason_required:'اكتب سبباً من 3 أحرف على الأقل.',not_reversible:'لا يمكن عكس هذه الفاتورة.',inactive_branch:'الفرع معطل.',forbidden:'غير مسموح.'};
+const errors={bad_input:'راجع البيانات المدخلة.',bad_amount:'اكتب النسبة بالأرقام الإنجليزية.',duplicate:'الاسم مستخدم من قبل.',self_change:'لا يمكنك تعطيل حسابك.',reason_required:'اكتب سبباً من 3 أحرف على الأقل.',not_reversible:'لا يمكن عكس هذه الفاتورة.',inactive_branch:'الفرع غير موجود أو معطل.',forbidden:'غير مسموح.'};
 const say=t=>$('msg').textContent=t, show=(...n)=>$('view').replaceChildren(...n.filter(Boolean));
 async function api(p,body){const r=await fetch('/api/admin/'+p,body&&{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
  if(r.status===401||r.status===403){location='/';}const j=await r.json();if(!r.ok)throw new Error(errors[j.error]??'تعذر إتمام العملية.');return j}
@@ -20,9 +20,10 @@ async function invoice(id){const i=await api('invoice?id='+id),reason=input('rea
  show(el('h1',{textContent:i.no+' · '+STATUS[i.status]}),cards([['العميل',i.customer],['قيمة الفاتورة',money(i.gross)],['الخصم',money(i.discount)],['المدفوع',money(i.paid)],['النسبة',i.rate_bps/100+'%'],['الكاش باك',money(i.cashback)],['الفرع',i.branch],['الموظف',i.staff],['التاريخ',i.date]]),
   i.status==='paid'?el('div',{className:'filters'},reason,rev('cancelled','إلغاء الفاتورة'),rev('refunded','استرداد الفاتورة')):null)}
 async function customer(id){const c=await api('customer?id='+id);
- show(el('h1',{textContent:c.name}),cards([['رقم العضوية',c.member_no],['رصيد الكاش باك',money(c.ledger.reduce((s,l)=>s+Number(l.amount),0))],['عدد الفواتير',c.invoices.length],['الفرع',c.branch],['الحالة',c.is_active?'نشط':'غير نشط']]),
-  el('img',{src:c.qr,alt:'QR العضوية'}),el('h2',{textContent:'سجل الفواتير'}),invTable(c.invoices),el('h2',{textContent:'حركات الكاش باك'}),
+ show(el('h1',{textContent:c.name}),cards([['رقم العضوية',c.member_no],['رصيد الكاش باك',money(c.balance)],['عدد الفواتير',c.invoiceCount],['الفرع',c.branch],['الحالة',c.is_active?'نشط':'غير نشط']]),
+  el('img',{src:c.qr,alt:'QR العضوية'}),el('h2',{textContent:'آخر 50 فاتورة'}),invTable(c.invoices),el('h2',{textContent:'آخر 50 حركة كاش باك'}),
   table(['التاريخ','الحركة','المبلغ'],c.ledger.map(l=>[l.date,l.kind==='earn'?'مكتسب':'عكسية',money(l.amount)])))}
+const pager=(d,go)=>el('div',{className:'filters'},d.page>1?btn('السابق',()=>go(d.page-1)):null,el('span',{textContent:`صفحة ${d.page} من ${d.pages} (${d.total})`}),d.page<d.pages?btn('التالي',()=>go(d.page+1)):null);
 async function report(home){const out=el('div');
  const load=async f=>{const d=await api('report?'+new URLSearchParams(f));const rows=l=>table(['الاسم','الفواتير','المبالغ المدفوعة','الكاش باك'],l.map(r=>[r.name,r.invoices,money(r.paid),money(r.cashback)]));
   out.replaceChildren(cards([['إجمالي العملاء',d.customers.total],['عملاء جدد',d.customers.fresh],['الفواتير المدفوعة',d.totals.invoices],['المبالغ المدفوعة',money(d.totals.paid)],['الكاش باك المكتسب',money(d.totals.cashback)],['أرصدة الكاش باك',money(d.balance)]]),
@@ -33,11 +34,11 @@ function csv(rows){const cell=v=>'"'+String(v).replace(/^[=+\-@\t\r]/,"'$&").rep
  const lines=[['رقم الفاتورة','العميل','رقم العضوية','التاريخ','المدفوع','الكاش باك','الفرع','الموظف','الحالة'],...rows.map(i=>[i.no,i.customer,i.member_no,i.date,i.paid/100,i.cashback/100,i.branch,i.staff,STATUS[i.status]])];
  el('a',{href:URL.createObjectURL(new Blob(['\ufeff'+lines.map(l=>l.map(cell).join(',')).join('\n')],{type:'text/csv'})),download:'invoices.csv'}).click()}
 const views={
- 'العملاء':async()=>{const out=el('div');const load=async f=>{const d=await api('customers?'+new URLSearchParams(f));out.replaceChildren(cards([['إجمالي العملاء',d.stats.total],['النشطون',d.stats.active],['جدد (30 يوم)',d.stats.fresh],['أرصدة الكاش باك',money(d.stats.balances)]]),
-   table(['العميل','رقم العضوية','الرصيد','الفواتير','الفرع','تاريخ التسجيل','الحالة'],d.rows.map(c=>[btn(c.name,()=>customer(c.id)),c.member_no,money(c.balance),c.invoices,c.branch,c.joined,c.is_active?'نشط':'غير نشط'])))};
+ 'العملاء':async()=>{const out=el('div');const load=async(f,page)=>{const d=await api('customers?'+new URLSearchParams({...f,page:Number(page)||1}));out.replaceChildren(cards([['إجمالي العملاء',d.stats.total],['النشطون',d.stats.active],['جدد (30 يوم)',d.stats.fresh],['أرصدة الكاش باك',money(d.stats.balances)]]),
+   table(['العميل','رقم العضوية','الرصيد','الفواتير','الفرع','تاريخ التسجيل','الحالة'],d.rows.map(c=>[btn(c.name,()=>customer(c.id)),c.member_no,money(c.balance),c.invoices,c.branch,c.joined,c.is_active?'نشط':'غير نشط'])),pager(d,n=>load(f,n)))};
   show(el('h1',{textContent:'إدارة العملاء'}),form('بحث',load,input('q','الاسم أو رقم العضوية'),select('branch',await branchList('كل الفروع')),select('status',[['','كل الحالات'],['1','نشط'],['0','غير نشط']])),out);await load({})},
- 'الفواتير':async()=>{const out=el('div');let last={};const load=async f=>{last=f;const d=await api('invoices?'+new URLSearchParams(f));out.replaceChildren(cards([['إجمالي الفواتير',d.stats.total],['المدفوعة',d.stats.paid],['قيد المراجعة',d.stats.review],['المبالغ المدفوعة',money(d.stats.amount)]]),invTable(d.rows))};
-  show(el('h1',{textContent:'إدارة الفواتير'}),form('بحث',load,input('q','عميل أو رقم عضوية'),select('status',[['','كل الحالات'],...Object.entries(STATUS)]),select('branch',await branchList('كل الفروع')),input('from','من','date'),input('to','إلى','date')),btn('تصدير البيانات',async()=>csv((await api('invoices?'+new URLSearchParams({...last,all:1}))).rows)),out);await load({})},
+ 'الفواتير':async()=>{const out=el('div');let last={};const load=async(f,page)=>{last=f;const d=await api('invoices?'+new URLSearchParams({...f,page:Number(page)||1}));out.replaceChildren(cards([['إجمالي الفواتير',d.stats.total],['المدفوعة',d.stats.paid],['قيد المراجعة',d.stats.review],['المبالغ المدفوعة',money(d.stats.amount)]]),invTable(d.rows),pager(d,n=>load(f,n)))};
+  show(el('h1',{textContent:'إدارة الفواتير'}),form('بحث',load,input('q','عميل أو رقم عضوية'),select('status',[['','كل الحالات'],...Object.entries(STATUS)]),select('branch',await branchList('كل الفروع')),input('from','من','date'),input('to','إلى','date')),btn('تصدير البيانات',async()=>{const d=await api('invoices?'+new URLSearchParams({...last,all:1}));csv(d.rows);if(d.truncated)say('صُدّرت أحدث 10000 فاتورة فقط. ضيّق الفترة.')}),out);await load({})},
  'نسبة الكاش باك':async()=>{const h=await api('rate'),now=h[0].rate_bps/100,preview=el('p'),p=input('percent','النسبة %','text',String(now));
   const calc=()=>preview.textContent='على 1,000 ج.م مدفوعة: '+money(Math.floor(100000*Math.round(Number(p.value)*100)/10000));p.oninput=calc;calc();
   show(el('h1',{textContent:'النسبة الحالية: '+now+'%'}),el('p',{textContent:'التغيير يؤثر على الفواتير الجديدة فقط.'}),form('حفظ',async f=>{await api('rate',f);await views['نسبة الكاش باك']();say('تم الحفظ.')},p,btn('إلغاء',()=>views['نسبة الكاش باك']())),preview,

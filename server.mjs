@@ -1,24 +1,26 @@
 import {phone} from './phone.mjs';
 import QRCode from 'qrcode';
 import {admin} from './admin.mjs';
+import {isProd,dbConfig,proxyHops} from './config.mjs';
+import {limiter,clientIp} from './limit.mjs';
 import http from 'node:http'; import fs from 'node:fs'; import crypto from 'node:crypto'; import {fileURLToPath} from 'node:url';
 const read=p=>fs.readFileSync(new URL(p,import.meta.url),'utf8');
 const sha=t=>crypto.createHash('sha256').update(t).digest('hex');
 export const hash=(pw,salt=crypto.randomBytes(16).toString('hex'))=>salt+':'+crypto.scryptSync(pw,salt,32).toString('hex');
 const verify=(pw,stored)=>{const a=Buffer.from(hash(pw,stored.split(':')[0])),b=Buffer.from(stored);return a.length===b.length&&crypto.timingSafeEqual(a,b)};
-const dummy=hash('dummy'), prod=process.env.NODE_ENV==='production';
+const dummy=hash('dummy'), prod=isProd(process.env);
 export const piasters=s=>{const m=/^(\d{1,9})(?:\.(\d{1,2}))?$/.exec(String(s).trim());if(!m)throw new Error('bad_amount');return Number(m[1])*100+Number((m[2]??'').padEnd(2,'0'))};
 export async function openDb(){
- if(process.env.DATABASE_URL){const {default:pg}=await import('pg');return new pg.Pool({connectionString:process.env.DATABASE_URL,ssl:process.env.DATABASE_CA?{ca:process.env.DATABASE_CA.replace(/\\n/g,'\n')}:undefined})}
- if(prod)throw new Error('DATABASE_URL required');
- const {PGlite}=await import('@electric-sql/pglite');const db=new PGlite();for(const n of ['schema','002_admin','003_password','004_supabase'])await db.exec(read('./db/'+n+'.sql'));
+ const cfg=dbConfig(process.env);
+ if(cfg){const {default:pg}=await import('pg');const pool=new pg.Pool(cfg);await pool.query('select 1');return pool}
+ const {PGlite}=await import('@electric-sql/pglite');const db=new PGlite();for(const n of ['schema','002_admin','003_password','004_supabase','005_security'])await db.exec(read('./db/'+n+'.sql'));
  const pw=process.env.DEV_PASSWORD;
  if(pw){await db.query("insert into branches(name) values('فرع تجريبي')");
   await db.query("insert into staff(username,password_hash,role,branch_id) values('admin',$1,'admin',null),('cashier',$1,'cashier',1)",[hash(pw)]);
   await db.query("insert into customers(name,member_no,qr_token,branch_id) values('عميل تجريبي','HL-000001','demo-qr',1)")}
  return db}
 export function app(db){
- const tries=new Map(), one=async(s,p)=>(await db.query(s,p)).rows[0];
+ const lim=limiter(), hops=proxyHops(process.env), one=async(s,p)=>(await db.query(s,p)).rows[0];
  return http.createServer(async(req,res)=>{
   const send=(code,body,extra={},type='application/json')=>{res.writeHead(code,{'content-type':type+'; charset=utf-8','x-robots-tag':'noindex, nofollow','cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer','content-security-policy':"default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; frame-ancestors 'none'",...extra});res.end(type==='application/json'?JSON.stringify(body):body)};
   const fail=(code,error)=>send(code,{error});
@@ -40,19 +42,20 @@ export function app(db){
    }
    const post=p=>req.method==='POST'&&path===p;
    if(post('/api/login')){
-    const u=String(body.username??''),now=Date.now();let a=tries.get(u);
-    if(!a||a.until<now)tries.set(u,a={n:0,until:now+9e5});
-    if(++a.n>5)return fail(429,'too_many');
+    const u=String(body.username??'').slice(0,64),ip=clientIp(req,hops),W=9e5,ki='ip:'+ip,ka='acct:'+u,kp='pair:'+ip+'|'+u;
+    // تحت هجوم على الحساب: محاولة واحدة لكل عنوان، دون قفل الحساب على الجميع
+    if(lim.hit(ki,W)>20||lim.hit(kp,W)>(lim.peek(ka)>=20?1:5))return fail(429,'too_many');
+    lim.hit(ka,W);
     const s=await one('select id,password_hash from staff where username=$1 and is_active',[u]);
     if(!verify(String(body.password??''),s?.password_hash??dummy)||!s)return fail(401,'bad_login');
-    tries.delete(u);const t=crypto.randomBytes(32).toString('base64url');
+    lim.clear(kp);lim.undo(ki);lim.undo(ka);const t=crypto.randomBytes(32).toString('base64url');
     await db.query("insert into sessions values($1,$2,now()+interval '8 hours')",[sha(t),s.id]);
     return send(200,{},{'set-cookie':`s=${t}; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800${prod?'; Secure':''}`});
    }
    const t=/(?:^|; )s=([\w-]+)/.exec(req.headers.cookie??'')?.[1];
    const me=t&&await one('select s.id,s.role,s.branch_id,s.username from sessions x join staff s on s.id=x.staff_id where x.token_hash=$1 and x.expires_at>now() and s.is_active',[sha(t)]);
    if(!me)return fail(401,'unauthenticated');
-   if(path.startsWith('/api/admin/')){if(me.role!=='admin')return fail(403,'forbidden');return await admin({db,me,path,url,body,post:req.method==='POST',send,fail,hash,piasters})}
+   if(path.startsWith('/api/admin/')){if(me.role!=='admin')return fail(403,'forbidden');return await admin({db,me,path,url,body,post:req.method==='POST',send,fail,hash,piasters,ip:clientIp(req,hops)})}
    if(post('/api/logout')){await db.query('delete from sessions where token_hash=$1',[sha(t)]);return send(200,{})}
    if(path==='/api/me'){const {rows}=await db.query('select id,name from branches where is_active and ($1::int is null or id=$1) order by id',[me.role==='admin'?null:me.branch_id]);return send(200,{username:me.username,role:me.role,branches:rows})}
    if(path==='/api/customers'){

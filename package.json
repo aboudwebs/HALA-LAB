@@ -5,7 +5,7 @@
   "start": "node server.mjs",
   "start:customer": "node customer.mjs",
   "dev": "node dev.mjs",
-  "test": "node db/test.mjs && node test.mjs && node test-customer.mjs && node test-recovery.mjs && node test-admin.mjs",
+  "test": "node db/test.mjs && node test.mjs && node test-customer.mjs && node test-recovery.mjs && node test-admin.mjs && node test-security.mjs",
   "setup": "node scripts/setup.mjs"
  },
  "dependencies": {
