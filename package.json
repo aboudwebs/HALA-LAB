@@ -1,1 +1,18 @@
-{"type":"module","private":true,"scripts":{"start":"node server.mjs","test":"node db/test.mjs && node test.mjs"},"dependencies":{"pg":"8.13.1"},"devDependencies":{"@electric-sql/pglite":"0.2.17"}}
+{
+ "type": "module",
+ "private": true,
+ "scripts": {
+  "start": "node server.mjs",
+  "start:customer": "node customer.mjs",
+  "dev": "node dev.mjs",
+  "test": "node db/test.mjs && node test.mjs && node test-customer.mjs && node test-recovery.mjs",
+  "setup": "node scripts/setup.mjs"
+ },
+ "dependencies": {
+  "pg": "8.13.1",
+  "qrcode": "1.5.4"
+ },
+ "devDependencies": {
+  "@electric-sql/pglite": "0.2.17"
+ }
+}

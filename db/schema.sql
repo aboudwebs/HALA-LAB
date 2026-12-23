@@ -74,3 +74,30 @@ create function set_rate(p_staff int,p_bps int) returns void language plpgsql as
  insert into cashback_rates(rate_bps,set_by) values(p_bps,p_staff);
  insert into audit_log(staff_id,action,details) values(p_staff,'rate_changed',jsonb_build_object('bps',p_bps)); end $$;
 create table sessions(token_hash text primary key, staff_id int not null references staff, expires_at timestamptz not null);
+create table registration_tokens(token_hash text primary key, branch_id int not null references branches, is_active boolean not null default true);
+create table customer_sessions(token_hash text primary key, customer_id int not null references customers, created_at timestamptz not null default now());
+create function register_customer(p_token text,p_key text,p_name text,p_member text,p_qr text) returns int language plpgsql as $$
+declare b int; c int; begin
+ select t.branch_id into b from registration_tokens t join branches br on br.id=t.branch_id where t.token_hash=p_token and t.is_active and br.is_active;
+ if not found then raise exception 'bad_registration_token'; end if;
+ insert into customers(name,member_no,qr_token,registration_key,branch_id) values(btrim(p_name),p_member,p_qr,p_key,b)
+  on conflict(registration_key) do nothing returning id into c;
+ if c is null then select id into c from customers where registration_key=p_key and name=btrim(p_name) and is_active; end if;
+ if c is null then raise exception 'bad_name'; end if;
+ return c; end $$;
+create table recovery_log(id serial primary key, customer_id int references customers, staff_id int references staff, event text not null, created_at timestamptz not null default now());
+create function issue_recovery(p_customer int,p_hash text,p_staff int) returns void language plpgsql as $$ begin
+ if p_staff is not null then perform require_staff(p_staff,true); end if;
+ perform 1 from customers where id=p_customer and is_active for update; if not found then raise exception 'inactive_customer'; end if;
+ update recovery_tokens set used_at=now() where customer_id=p_customer and used_at is null;
+ insert into recovery_tokens(token_hash,customer_id,expires_at) values(p_hash,p_customer,now()+interval '1 year');
+ insert into recovery_log(customer_id,staff_id,event) values(p_customer,p_staff,'issued'); end $$;
+create function use_recovery(p_hash text,p_session text,p_next text) returns int language plpgsql as $$ declare c int; begin
+ update recovery_tokens t set used_at=now() from customers u where t.token_hash=p_hash and t.used_at is null and t.expires_at>now()
+  and u.id=t.customer_id and u.is_active returning t.customer_id into c;
+ insert into recovery_log(customer_id,event) values(c,case when c is null then 'rejected' else 'used' end);
+ if c is null then return null; end if;
+ insert into customer_sessions(token_hash,customer_id) values(p_session,c);
+ perform issue_recovery(c,p_next,null);
+ return c; end $$;
+alter table customers add column phone text check(phone ~ '^[0-9]{8,15}$');

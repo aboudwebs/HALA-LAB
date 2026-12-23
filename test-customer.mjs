@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+process.env.DEV_PASSWORD='test-only-pass';
+const {openDb}=await import('./server.mjs');const {customerApp,sha}=await import('./customer.mjs');
+const db=await openDb();await db.query('insert into registration_tokens(token_hash,branch_id) values($1,1)',[sha('tk')]);
+const srv=customerApp(db).listen(0),base='http://localhost:'+srv.address().port;
+const join=(token,key='k'.repeat(20))=>fetch(base+'/api/join',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({token,key,name:'عميل جديد'})});
+const card=async r=>(await fetch(base+'/api/card',{headers:{cookie:r.headers.get('set-cookie').split(';')[0]}})).json();
+assert.equal((await fetch(base+'/api/card')).status,401);
+assert.equal((await join('wrong')).status,403);
+const a=await card(await join('tk'));assert.match(a.memberNo,/^HL-\d{6}$/);assert.equal(a.balance,0);assert.match(a.qr,/^data:image\/png/);
+assert.equal((await card(await join('tk'))).memberNo,a.memberNo);
+assert.notEqual((await card(await join('tk','z'.repeat(20)))).memberNo,a.memberNo);
+assert.equal((await fetch(base+'/api/customers?q=HL')).status,404);
+await db.query('update registration_tokens set is_active=false');
+assert.equal((await join('tk','y'.repeat(20))).status,403);
+srv.close();console.log('CUSTOMER PASS');

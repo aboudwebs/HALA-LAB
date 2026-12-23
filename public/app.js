@@ -1,7 +1,7 @@
 const $=id=>document.getElementById(id);
 const fmt=p=>(p/100).toLocaleString('en-US',{maximumFractionDigits:2})+' ج.م';
-const errors={bad_login:'اسم المستخدم أو كلمة المرور غير صحيحة.',too_many:'محاولات كثيرة. انتظر 15 دقيقة.',bad_amount:'اكتب المبالغ بالأرقام الإنجليزية.',invalid_amounts:'راجع المبالغ: المدفوع لا يتجاوز الإجمالي بعد الخصم.',forbidden:'هذه العملية غير مسموحة لحسابك.',idempotency_mismatch:'سُجلت هذه العملية ببيانات مختلفة. راجع سجل الفواتير ثم حدّث الصفحة.'};
-let customer=null,key=crypto.randomUUID(),busy=false;
+const errors={bad_phone:'رقم الموبايل غير صحيح.',phone_mismatch:'الرقم لا يطابق المسجل.',no_phone:'هذا العميل لم يضف رقماً، تحقق منه حضورياً ثم فعّل خيار التحقق الحضوري.',bad_login:'اسم المستخدم أو كلمة المرور غير صحيحة.',too_many:'محاولات كثيرة. انتظر 15 دقيقة.',bad_amount:'اكتب المبالغ بالأرقام الإنجليزية.',invalid_amounts:'راجع المبالغ: المدفوع لا يتجاوز الإجمالي بعد الخصم.',forbidden:'هذه العملية غير مسموحة لحسابك.',idempotency_mismatch:'سُجلت هذه العملية ببيانات مختلفة. راجع سجل الفواتير ثم حدّث الصفحة.'};
+let customer=null,key=crypto.randomUUID(),busy=false,isAdmin=false;
 const say=t=>$('msg').textContent=t;
 const show=on=>{$('work').hidden=!on;$('login').hidden=on};
 async function api(path,body){
@@ -10,11 +10,11 @@ async function api(path,body){
  if(!r.ok){if(r.status===401&&path!=='/api/login')show(false);throw new Error(errors[j.error]??'تعذر إتمام العملية.')}
  return j}
 const on=(id,ev,fn)=>$(id).addEventListener(ev,async e=>{e.preventDefault();say('');try{await fn()}catch(x){say(x instanceof TypeError?'تعذر الاتصال. أعد المحاولة.':x.message)}});
-async function start(){const me=await api('/api/me');$('who').textContent='الموظف: '+me.username;$('branch').replaceChildren(...me.branches.map(b=>new Option(b.name,b.id)));show(true)}
+async function start(){const me=await api('/api/me');isAdmin=me.role==='admin';$('who').textContent='الموظف: '+me.username;$('branch').replaceChildren(...me.branches.map(b=>new Option(b.name,b.id)));show(true)}
 function summary(){const n=id=>Math.round((Number($(id).value)||0)*100),g=n('gross'),d=n('discount'),net=g-d,p=$('paid').value?n('paid'):net;
  $('vg').textContent=fmt(g);$('vd').textContent=fmt(d);$('vn').textContent=fmt(net);$('vp').textContent=fmt(p);
  $('ok').disabled=busy||!customer||!(p>0&&p<=net)}
-function choose(c){customer=c;$('chosen').textContent=c?`${c.name} · ${c.member_no} · رصيد الكاش باك ${fmt(c.balance)}`:'';$('results').replaceChildren();summary()}
+function choose(c){customer=c;$('rec').hidden=!(isAdmin&&c);$('recbox').hidden=true;$('recphone').value='';$('inperson').checked=false;$('recqr').removeAttribute('src');$('chosen').textContent=c?`${c.name} · ${c.member_no} · رصيد الكاش باك ${fmt(c.balance)}`:'';$('results').replaceChildren();summary()}
 on('login','submit',async()=>{await api('/api/login',{username:$('u').value,password:$('pw').value});$('pw').value='';await start()});
 on('out','click',async()=>{await api('/api/logout',{});location.reload()});
 on('find','submit',async()=>{choose(null);const list=await api('/api/customers?q='+encodeURIComponent($('q').value));
@@ -26,4 +26,10 @@ on('inv','submit',async()=>{if(busy||!customer)return;busy=true;summary();
   say(`تم تسجيل الفاتورة. الكاش باك ${fmt(r.cashback)}، والرصيد ${fmt(r.balance)}.`);
   key=crypto.randomUUID();$('inv').reset();choose(null)}
  finally{busy=false;summary()}});
+let wa='';
+on('recgo','click',async()=>{$('recbox').hidden=true;const r=await api('/api/recovery',{customerId:customer.id,phone:$('recphone').value,inPerson:$('inperson').checked});
+ $('share').hidden=!r.phone;$('recqr').hidden=!r.qr;if(r.qr)$('recqr').src=r.qr;
+ wa='https://wa.me/'+r.phone+'?text='+encodeURIComponent('رابط استعادة بطاقة معامل هلا: '+r.link);$('recbox').hidden=false});
+on('share','click',async()=>{window.open(wa,'_blank','noopener')});
+$('recphone').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('recgo').click()}});
 summary();start().catch(()=>show(false));

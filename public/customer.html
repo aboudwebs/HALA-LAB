@@ -1,0 +1,17 @@
+<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>معامل هلا — بطاقة الولاء</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap">
+<style>
+:root{--n:#1b2456;--o:#c7532e;--mute:#6b7690}*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:#f7f8fc;color:var(--n);font-family:Cairo,system-ui,sans-serif}header{background:#fff;padding:14px 20px;font-weight:700}main{max-width:420px;margin:auto;padding:20px}
+.card{background:var(--n);color:#fff;border-top:6px solid var(--o);border-radius:20px;padding:20px}.card img{width:160px;border-radius:12px;display:block;margin:12px 0}
+.box{background:#fff;border:1px solid #e4e8f2;border-radius:16px;padding:16px;margin-top:14px}.box b{font-size:30px;display:block}
+input,button{font:inherit;width:100%;padding:12px;border-radius:10px;border:1px solid #e4e8f2;margin-top:10px}button{background:var(--o);color:#fff;font-weight:700}
+li{display:flex;justify-content:space-between;padding:6px 0}ul{padding:0}p,small{color:var(--mute)}
+</style></head><body><header>HALA LAB<br><small>معامل هلا</small></header><main>
+<form id="join" hidden><h1>إنشاء بطاقة الولاء</h1><input id="name" placeholder="الاسم" minlength="2" maxlength="100" required><input id="phone" type="tel" dir="ltr" placeholder="01012345678"><small>رقم الموبايل (اختياري)، لاستعادة البطاقة فقط.</small><button>إنشاء بطاقة الولاء</button></form>
+<form id="recover" hidden><h1>استعادة البطاقة</h1><button>استعادة بطاقتي</button></form>
+<div id="save" class="box" hidden>احفظ رابط الاستعادة الآن، فلن يظهر مرة أخرى. يُستخدم مرة واحدة ويصلح سنة.<input id="link" readonly dir="ltr"><button id="copy" type="button">نسخ الرابط</button></div>
+<div id="card" hidden><h1>بطاقتي الرقمية</h1><p>بطاقة الولاء الخاصة بك — اعرض الرمز عند الدفع</p>
+<div class="card"><b>HALA LAB</b><br>معامل هلا<br><small dir="ltr">ACCURACY YOU CAN TRUST</small><img id="qr" alt="رمز العضوية"><h2 id="n"></h2>رقم العضوية <bdi id="m"></bdi></div>
+<div class="box">رصيد الكاش باك<b id="bal"></b></div><div class="box">سجل الكاش باك<ul id="hist"></ul></div></div>
+<p id="msg" role="status"></p></main><script src="/customer.js"></script></body></html>

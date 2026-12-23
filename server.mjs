@@ -1,3 +1,5 @@
+import {phone} from './phone.mjs';
+import QRCode from 'qrcode';
 import http from 'node:http'; import fs from 'node:fs'; import crypto from 'node:crypto'; import {fileURLToPath} from 'node:url';
 const read=p=>fs.readFileSync(new URL(p,import.meta.url),'utf8');
 const sha=t=>crypto.createHash('sha256').update(t).digest('hex');
@@ -17,7 +19,7 @@ export async function openDb(){
 export function app(db){
  const tries=new Map(), one=async(s,p)=>(await db.query(s,p)).rows[0];
  return http.createServer(async(req,res)=>{
-  const send=(code,body,extra={},type='application/json')=>{res.writeHead(code,{'content-type':type+'; charset=utf-8','x-robots-tag':'noindex, nofollow','cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer','content-security-policy':"default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; frame-ancestors 'none'",...extra});res.end(type==='application/json'?JSON.stringify(body):body)};
+  const send=(code,body,extra={},type='application/json')=>{res.writeHead(code,{'content-type':type+'; charset=utf-8','x-robots-tag':'noindex, nofollow','cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer','content-security-policy':"default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; frame-ancestors 'none'",...extra});res.end(type==='application/json'?JSON.stringify(body):body)};
   const fail=(code,error)=>send(code,{error});
   try{
    const url=new URL(req.url,'http://x'), path=url.pathname;
@@ -48,11 +50,25 @@ export function app(db){
    const me=t&&await one('select s.id,s.role,s.branch_id,s.username from sessions x join staff s on s.id=x.staff_id where x.token_hash=$1 and x.expires_at>now() and s.is_active',[sha(t)]);
    if(!me)return fail(401,'unauthenticated');
    if(post('/api/logout')){await db.query('delete from sessions where token_hash=$1',[sha(t)]);return send(200,{})}
-   if(path==='/api/me'){const {rows}=await db.query('select id,name from branches where is_active and ($1::int is null or id=$1) order by id',[me.role==='admin'?null:me.branch_id]);return send(200,{username:me.username,branches:rows})}
+   if(path==='/api/me'){const {rows}=await db.query('select id,name from branches where is_active and ($1::int is null or id=$1) order by id',[me.role==='admin'?null:me.branch_id]);return send(200,{username:me.username,role:me.role,branches:rows})}
    if(path==='/api/customers'){
     const q=(url.searchParams.get('q')??'').trim();if(q.length<2)return send(200,[]);
     const {rows}=await db.query('select c.id,c.name,c.member_no,coalesce(b.balance,0) balance from customers c left join balances b on b.customer_id=c.id where c.is_active and (c.member_no=$1 or c.qr_token=$1 or position($1 in c.name)>0) order by c.id limit 10',[q]);
     return send(200,rows.map(r=>({...r,balance:Number(r.balance)})))}
+   if(post('/api/recovery')){
+    if(me.role!=='admin')return fail(403,'forbidden');
+    const base=process.env.CUSTOMER_URL||(!prod&&'http://localhost:3001');
+    if(!base)throw new Error('CUSTOMER_URL required');
+    const given=phone(body.phone),c=await one('select phone from customers where id=$1 and is_active',[body.customerId]);
+    if(!c)return fail(400,'inactive_customer');
+    if(!c.phone&&body.inPerson!==true)return fail(400,'no_phone');
+    if(c.phone&&c.phone!==given){await db.query("insert into recovery_log(customer_id,staff_id,event) values($1,$2,'phone_mismatch')",[body.customerId,me.id]);return fail(400,'phone_mismatch')}
+    const r=crypto.randomBytes(24).toString('base64url');
+    await db.query('select issue_recovery($1,$2,$3)',[body.customerId,sha(r),me.id]);
+    const link=base+'/recover#'+r;
+    if(c.phone)return send(200,{link,phone:c.phone});
+    await db.query("insert into recovery_log(customer_id,staff_id,event) values($1,$2,'verified_in_person')",[body.customerId,me.id]);
+    return send(200,{link,qr:await QRCode.toDataURL(link,{margin:2,width:320})})}
    if(post('/api/invoices')){
     const gross=piasters(body.gross),discount=piasters(body.discount||'0'),paid=body.paid?piasters(body.paid):gross-discount;
     if(String(body.key??'').length<16)return fail(400,'bad_request');
@@ -64,7 +80,7 @@ export function app(db){
    const m=e.message;
    if(m==='forbidden')return fail(403,m);
    if(m==='idempotency_mismatch')return fail(409,m);
-   if(['bad_amount','inactive_branch','inactive_customer'].includes(m))return fail(400,m);
+   if(['bad_amount','bad_phone','inactive_branch','inactive_customer'].includes(m))return fail(400,m);
    if(/check constraint/.test(m))return fail(400,'invalid_amounts');
    console.error(m);fail(500,'server_error')}
  })}
