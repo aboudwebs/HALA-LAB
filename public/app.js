@@ -10,7 +10,7 @@ async function api(path,body){
  if(!r.ok){if(r.status===401&&path!=='/api/login')show(false);throw new Error(errors[j.error]??'تعذر إتمام العملية.')}
  return j}
 const on=(id,ev,fn)=>$(id).addEventListener(ev,async e=>{e.preventDefault();say('');try{await fn()}catch(x){say(x instanceof TypeError?'تعذر الاتصال. أعد المحاولة.':x.message)}});
-async function start(){const me=await api('/api/me');isAdmin=me.role==='admin';$('who').textContent='الموظف: '+me.username;$('branch').replaceChildren(...me.branches.map(b=>new Option(b.name,b.id)));show(true)}
+async function start(){const me=await api('/api/me');isAdmin=me.role==='admin';$('adm').hidden=!isAdmin;$('who').textContent='الموظف: '+me.username;$('branch').replaceChildren(...me.branches.map(b=>new Option(b.name,b.id)));show(true)}
 function summary(){const n=id=>Math.round((Number($(id).value)||0)*100),g=n('gross'),d=n('discount'),net=g-d,p=$('paid').value?n('paid'):net;
  $('vg').textContent=fmt(g);$('vd').textContent=fmt(d);$('vn').textContent=fmt(net);$('vp').textContent=fmt(p);
  $('ok').disabled=busy||!customer||!(p>0&&p<=net)}

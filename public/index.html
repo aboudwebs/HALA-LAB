@@ -22,5 +22,5 @@ button{background:var(--n);color:#fff;font-weight:700;cursor:pointer;margin-top:
 <section><h2>تفاصيل الفاتورة<b>02</b></h2><div class="two"><label>قيمة الفاتورة قبل الخصم<input id="gross" inputmode="decimal" required></label><label>الخصم<input id="discount" inputmode="decimal" placeholder="0"></label><label>الفرع<select id="branch"></select></label><label>طريقة الدفع<select><option>نقدي</option></select></label></div></section>
 <section><h2>تأكيد الدفع<b>03</b></h2><label>المبلغ المدفوع فعلياً<input id="paid" inputmode="decimal"></label><p>إذا تم دفع كامل المبلغ بعد الخصم، اترك الحقل فارغاً.</p></section>
 <section id="sum"><h2>ملخص الفاتورة</h2><div><span>قيمة الفاتورة</span><span id="vg"></span></div><div><span>الخصم</span><span id="vd"></span></div><div><span>الإجمالي بعد الخصم</span><span id="vn"></span></div><div><span>المبلغ المدفوع فعلياً</span><span id="vp"></span></div><button id="ok" disabled>تأكيد الدفع وتسجيل الفاتورة</button></section>
-</form><button id="out" type="button">تسجيل الخروج</button></div>
+</form><a id="adm" href="/admin" hidden>لوحة الإدارة</a><button id="out" type="button">تسجيل الخروج</button></div>
 <div id="msg" role="status"></div></main><script src="/app.js"></script></body></html>

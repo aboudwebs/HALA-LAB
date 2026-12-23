@@ -1,5 +1,6 @@
 import {phone} from './phone.mjs';
 import QRCode from 'qrcode';
+import {admin} from './admin.mjs';
 import http from 'node:http'; import fs from 'node:fs'; import crypto from 'node:crypto'; import {fileURLToPath} from 'node:url';
 const read=p=>fs.readFileSync(new URL(p,import.meta.url),'utf8');
 const sha=t=>crypto.createHash('sha256').update(t).digest('hex');
@@ -8,9 +9,9 @@ const verify=(pw,stored)=>{const a=Buffer.from(hash(pw,stored.split(':')[0])),b=
 const dummy=hash('dummy'), prod=process.env.NODE_ENV==='production';
 export const piasters=s=>{const m=/^(\d{1,9})(?:\.(\d{1,2}))?$/.exec(String(s).trim());if(!m)throw new Error('bad_amount');return Number(m[1])*100+Number((m[2]??'').padEnd(2,'0'))};
 export async function openDb(){
- if(process.env.DATABASE_URL){const {default:pg}=await import('pg');return new pg.Pool({connectionString:process.env.DATABASE_URL})}
+ if(process.env.DATABASE_URL){const {default:pg}=await import('pg');return new pg.Pool({connectionString:process.env.DATABASE_URL,ssl:process.env.DATABASE_CA?{ca:process.env.DATABASE_CA.replace(/\\n/g,'\n')}:undefined})}
  if(prod)throw new Error('DATABASE_URL required');
- const {PGlite}=await import('@electric-sql/pglite');const db=new PGlite();await db.exec(read('./db/schema.sql'));
+ const {PGlite}=await import('@electric-sql/pglite');const db=new PGlite();for(const n of ['schema','002_admin','003_password','004_supabase'])await db.exec(read('./db/'+n+'.sql'));
  const pw=process.env.DEV_PASSWORD;
  if(pw){await db.query("insert into branches(name) values('فرع تجريبي')");
   await db.query("insert into staff(username,password_hash,role,branch_id) values('admin',$1,'admin',null),('cashier',$1,'cashier',1)",[hash(pw)]);
@@ -25,6 +26,8 @@ export function app(db){
    const url=new URL(req.url,'http://x'), path=url.pathname;
    if(req.method==='GET'){
     if(path==='/')return send(200,read('./public/index.html'),{},'text/html');
+    if(path==='/admin')return send(200,read('./public/admin.html'),{},'text/html');
+    if(path==='/admin.js')return send(200,read('./public/admin.js'),{},'text/javascript');
     if(path==='/app.js')return send(200,read('./public/app.js'),{},'text/javascript');
     if(path==='/robots.txt')return send(200,'User-agent: *\nDisallow: /\n',{},'text/plain');
    }
@@ -49,6 +52,7 @@ export function app(db){
    const t=/(?:^|; )s=([\w-]+)/.exec(req.headers.cookie??'')?.[1];
    const me=t&&await one('select s.id,s.role,s.branch_id,s.username from sessions x join staff s on s.id=x.staff_id where x.token_hash=$1 and x.expires_at>now() and s.is_active',[sha(t)]);
    if(!me)return fail(401,'unauthenticated');
+   if(path.startsWith('/api/admin/')){if(me.role!=='admin')return fail(403,'forbidden');return await admin({db,me,path,url,body,post:req.method==='POST',send,fail,hash,piasters})}
    if(post('/api/logout')){await db.query('delete from sessions where token_hash=$1',[sha(t)]);return send(200,{})}
    if(path==='/api/me'){const {rows}=await db.query('select id,name from branches where is_active and ($1::int is null or id=$1) order by id',[me.role==='admin'?null:me.branch_id]);return send(200,{username:me.username,role:me.role,branches:rows})}
    if(path==='/api/customers'){
@@ -80,7 +84,8 @@ export function app(db){
    const m=e.message;
    if(m==='forbidden')return fail(403,m);
    if(m==='idempotency_mismatch')return fail(409,m);
-   if(['bad_amount','bad_phone','inactive_branch','inactive_customer'].includes(m))return fail(400,m);
+   if(['bad_input','self_change','not_found','not_reversible','reason_required','bad_amount','bad_phone','inactive_branch','inactive_customer'].includes(m))return fail(400,m);
+   if(/duplicate key/.test(m))return fail(409,'duplicate');
    if(/check constraint/.test(m))return fail(400,'invalid_amounts');
    console.error(m);fail(500,'server_error')}
  })}
