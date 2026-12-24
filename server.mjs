@@ -1,4 +1,5 @@
 import {phone} from './phone.mjs';
+import {syncLoyaltyObject} from './wallet.mjs';
 import QRCode from 'qrcode';
 import {admin} from './admin.mjs';
 import {isProd,dbConfig,proxyHops} from './config.mjs';
@@ -83,6 +84,7 @@ export function app(db){
     if(String(body.key??'').length<16)return fail(400,'bad_request');
     const {id}=await one('select record_invoice($1,$2,$3,$4,$5,$6,$7,$8) id',[body.key,body.customerId,body.branchId,me.id,gross,discount,paid,'cash']);
     const v=await one('select i.cashback,b.balance from invoices i join balances b on b.customer_id=i.customer_id where i.id=$1',[id]);
+    await syncLoyaltyObject(db,body.customerId);
     return send(200,{id,cashback:Number(v.cashback),balance:Number(v.balance)})}
    fail(404,'not_found');
   }catch(e){
