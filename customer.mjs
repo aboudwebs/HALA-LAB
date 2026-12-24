@@ -51,7 +51,7 @@ export function customerApp(db){
    if(req.method==='GET'&&path==='/api/wallet/status')return send(200,{enabled:walletReady()});
    if(req.method==='GET'&&path==='/api/wallet/google'){
     if(!walletReady())return fail(503,'wallet_not_configured');
-    const s=/(?:^|; )c=([\\w-]+)/.exec(req.headers.cookie??'')?.[1];
+    const s=/(?:^|; )c=([\w-]+)/.exec(req.headers.cookie??'')?.[1];
     const c=s&&await one('select c.id,c.name,c.member_no,c.qr_token from customer_sessions x join customers c on c.id=x.customer_id where x.token_hash=$1 and x.expires_at>now() and c.is_active',[sha(s)]);
     if(!c)return fail(401,'no_card');
     const {balance}=await one('select coalesce(sum(amount),0) balance from cashback_ledger where customer_id=$1',[c.id]);
