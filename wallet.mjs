@@ -18,10 +18,13 @@ function objectData(c,balance){
  const {classId,objectId}=ids(c.id);
  return {id:objectId,classId,state:'ACTIVE',accountId:c.member_no,accountName:c.name,barcode:{type:'QR_CODE',value:c.qr_token,alternateText:c.member_no},loyaltyPoints:{label:'كاش باك',balance:{string:amount(balance)}}};
 }
-export function createSaveUrl(c,balance){
+export async function createSaveUrl(c,balance){
  if(!walletReady())throw new Error('wallet_not_configured');
  const a=account(),now=Math.floor(Date.now()/1000),d=objectData(c,balance);
- const claims={iss:a.client_email,aud:'google',typ:'savetowallet',iat:now,origins:[new URL(base()).origin],payload:{loyaltyClasses:[classData()],loyaltyObjects:[d]}};
+ const tokenAccess=await accessToken();
+ const check=await fetch('https://walletobjects.googleapis.com/walletobjects/v1/loyaltyObject/'+encodeURIComponent(d.id),{headers:{authorization:'Bearer '+tokenAccess}});
+ const payload=check.ok?{loyaltyObjects:[{id:d.id,classId:d.classId}]}:{loyaltyClasses:[classData()],loyaltyObjects:[d]};
+ const claims={iss:a.client_email,aud:'google',typ:'savetowallet',iat:now,origins:[new URL(base()).host],payload};
  const token=sign(claims,a.private_key.replace(/\\n/g,'\n'));
  return 'https://pay.google.com/gp/v/save/'+token;
 }
@@ -37,7 +40,7 @@ export async function syncLoyaltyObject(db,customerId){
   const {rows}=await db.query('select c.id,c.name,c.member_no,c.qr_token,coalesce(sum(l.amount),0)::bigint balance from customers c left join cashback_ledger l on l.customer_id=c.id where c.id=$1 and c.is_active group by c.id',[customerId]);
   if(!rows[0])return false;
   const c=rows[0],{objectId}=ids(c.id),token=await accessToken();
-  const r=await fetch('https://walletobjects.googleapis.com/walletobjects/v1/loyaltyObject/'+encodeURIComponent(objectId),{method:'PATCH',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify({...objectData(c,c.balance),notifyPreference:'NOTIFY'})});
+  const r=await fetch('https://walletobjects.googleapis.com/walletobjects/v1/loyaltyObject/'+encodeURIComponent(objectId),{method:'PATCH',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify({loyaltyPoints:{label:'كاش باك',balance:{string:amount(c.balance)}},notifyPreference:'NOTIFY'})});
   if(!r.ok&&r.status!==404){const e=await r.text();console.error('Google Wallet update failed:',r.status,e.slice(0,400));return false}
   return r.ok;
  }catch(e){console.error('Google Wallet sync failed:',e.message);return false}
