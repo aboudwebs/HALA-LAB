@@ -1,5 +1,6 @@
 import http from 'node:http'; import fs from 'node:fs'; import crypto from 'node:crypto'; import {fileURLToPath} from 'node:url';
 import {phone} from './phone.mjs';
+import {createSaveUrl,walletReady} from './wallet.mjs';
 import {isProd,proxyHops} from './config.mjs';
 import {limiter,clientIp} from './limit.mjs';
 import QRCode from 'qrcode'; import {openDb} from './server.mjs';
@@ -18,6 +19,7 @@ export function customerApp(db){
    if(req.method==='GET'){
     if(['/','/join','/card','/recover'].includes(path))return send(200,read('./public/customer.html'),{},'text/html');
     if(path==='/customer.js')return send(200,read('./public/customer.js'),{},'text/javascript');
+    if(path==='/wallet/logo.jpg')return send(200,fs.readFileSync(new URL('./public/wallet-logo.jpg',import.meta.url)),{'cache-control':'public, max-age=86400'},'image/jpeg');
     if(path==='/robots.txt')return send(200,'User-agent: *\nDisallow: /\n',{},'text/plain');
    }
    if(req.method==='POST'&&(path==='/api/join'||path==='/api/recover')){
@@ -45,6 +47,15 @@ export function customerApp(db){
     const s=rand();await db.query('insert into customer_sessions(token_hash,customer_id) values($1,$2)',[sha(s),id]);
     const r=rand();await db.query('select issue_recovery($1,$2,null)',[id,sha(r)]);
     return send(200,{recovery:r},{'set-cookie':cookie(s)});
+   }
+   if(req.method==='GET'&&path==='/api/wallet/status')return send(200,{enabled:walletReady()});
+   if(req.method==='GET'&&path==='/api/wallet/google'){
+    if(!walletReady())return fail(503,'wallet_not_configured');
+    const s=/(?:^|; )c=([\\w-]+)/.exec(req.headers.cookie??'')?.[1];
+    const c=s&&await one('select c.id,c.name,c.member_no,c.qr_token from customer_sessions x join customers c on c.id=x.customer_id where x.token_hash=$1 and x.expires_at>now() and c.is_active',[sha(s)]);
+    if(!c)return fail(401,'no_card');
+    const {balance}=await one('select coalesce(sum(amount),0) balance from cashback_ledger where customer_id=$1',[c.id]);
+    return send(200,{url:createSaveUrl(c,balance)});
    }
    if(req.method==='GET'&&path==='/api/card'){
     const s=/(?:^|; )c=([\w-]+)/.exec(req.headers.cookie??'')?.[1];
