@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';import {spawnSync} from 'node:child_proc
 process.env.DEV_PASSWORD='test-only-pass';process.env.TRUSTED_PROXY_HOPS='1';
 const {openDb,app}=await import('./server.mjs');const {customerApp,sha}=await import('./customer.mjs');
 const {dbConfig,proxyHops}=await import('./config.mjs');const {limiter,clientIp}=await import('./limit.mjs');
-// TLS وإعدادات الإنتاج
+// إعدادات SSL والإقلاع فقط: لا يوجد هنا اتصال فعلي بأي خادم PostgreSQL
 const P={NODE_ENV:'production',DATABASE_URL:'postgres://u@db.example.com/x'};
 assert.deepEqual(dbConfig(P).ssl,{rejectUnauthorized:true});
 assert.match(dbConfig({...P,DATABASE_CA:'-----BEGIN CERTIFICATE-----\\nA'}).ssl.ca,/-\nA$/);
@@ -18,6 +18,13 @@ let t=0;const l=limiter(()=>t);l.hit('a',10);l.hit('b',10);t=70000;l.hit('c',10)
 const rq=x=>({headers:{'x-forwarded-for':x},socket:{remoteAddress:'10.0.0.1'}});
 assert.equal(clientIp(rq('1.1.1.1'),0),'10.0.0.1');assert.equal(clientIp(rq('6.6.6.6, 2.2.2.2'),1),'2.2.2.2');
 assert.equal(clientIp(rq('2001:db8:1:2::9'),1),clientIp(rq('2001:db8:1:2:ffff::1'),1));
+// سلاسل الوسطاء والترويسات المزورة
+const real='81.2.3.4, 172.71.0.9, 10.1.2.3';
+for(const forged of ['','192.0.2.44, ','192.0.2.44, 198.51.100.7, 203.0.113.1, ','junk, , '])assert.equal(clientIp(rq(forged+real),3),'81.2.3.4',forged);
+for(const short of [undefined,'','192.0.2.44, 10.1.2.3','evil, 172.71.0.9, 10.1.2.3'])assert.equal(clientIp(rq(short),3),'10.0.0.1');
+assert.equal(clientIp(rq(real),1),'10.1.2.3');assert.equal(clientIp(rq(real),2),'172.71.0.9');
+assert.equal(proxyHops({RENDER:'true',TRUSTED_PROXY_HOPS:'3'}),3);
+for(const v of [undefined,'0','1','2','4'])assert.throws(()=>proxyHops({RENDER:'true',TRUSTED_PROXY_HOPS:v}),String(v));
 const db=await openDb(),s=app(db).listen(0),c=customerApp(db).listen(0);
 const call=async(srv,path,body,headers={})=>{const r=await fetch(`http://localhost:${srv.address().port}${path}`,{method:body?'POST':'GET',headers:{'content-type':'application/json',...headers},body:body&&JSON.stringify(body)});return{status:r.status,cookie:r.headers.get('set-cookie')?.split(';')[0],data:await r.json()}};
 const login=(ip,password='test-only-pass',username='admin')=>call(s,'/api/login',{username,password},{'x-forwarded-for':ip});
@@ -26,6 +33,8 @@ for(let i=0;i<5;i++)assert.equal((await login('9.9.9.9','x')).status,401);
 assert.equal((await login('9.9.9.9')).status,429);assert.equal((await login('8.8.8.8')).status,200);
 for(let i=0;i<25;i++)await login(`7.7.${i}.1`,'x');
 assert.equal((await login('7.7.0.1','x')).status,429);const admin=(await login('8.8.4.4')).cookie;assert.ok(admin);
+// نجاح الدخول يمسح عداد الحساب كله، فيعود الحد المعتاد لكل عنوان
+assert.equal((await login('7.7.1.1','x')).status,401);
 for(let i=0;i<20;i++)await login('5.5.5.5','x','u'+i);assert.equal((await login('5.5.5.5','x','more')).status,429);
 // الجلسات والاستعادة
 await db.query('insert into registration_tokens(token_hash,branch_id) values($1,1)',[sha('tk')]);
@@ -57,4 +66,10 @@ await db.query("insert into invoices(idempotency_key,customer_id,branch_id,staff
 assert.ok((await A('report?from=2020-01-01')).data.recent.every(i=>i.date>='2020-01-01'));
 assert.deepEqual((await A('report?to=2000-12-31')).data.recent.map(i=>i.date),['2000-01-01']);
 assert.equal((await A('report?branch=2')).data.recent.length,0);
-s.close();c.close();console.log('SECURITY PASS');
+process.env.TRUSTED_PROXY_HOPS='3';const s3=app(db).listen(0);
+const via=(fake,visitor,password='x')=>call(s3,'/api/login',{username:'admin',password},{'x-forwarded-for':`198.51.100.${fake}, ${visitor}, 172.71.0.9, 10.1.2.3`});
+for(let i=0;i<5;i++)assert.equal((await via(i,'81.2.3.4')).status,401);
+assert.equal((await via(99,'81.2.3.4')).status,429);assert.equal((await via(99,'81.2.3.5')).status,401);
+const a3=(await via(1,'81.2.3.6','test-only-pass')).cookie;
+assert.equal((await call(s3,'/api/admin/ip',null,{cookie:a3,'x-forwarded-for':'192.0.2.44, 81.2.3.6, 172.71.0.9, 10.1.2.3'})).data.ip,'81.2.3.6');
+s3.close();s.close();c.close();console.log('SECURITY PASS');

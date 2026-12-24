@@ -5,11 +5,11 @@ const NO="'INV-'||extract(year from i.created_at)::int||'-'||lpad(i.id::text,gre
 const DAY="(i.created_at at time zone 'Africa/Cairo')::date";
 const INV=`select i.id,${NO},c.name customer,c.member_no,b.name branch,s.username staff,i.gross,i.discount,i.paid,i.rate_bps,i.cashback,i.status,${DAY}::text date
  from invoices i join customers c on c.id=i.customer_id join branches b on b.id=i.branch_id join staff s on s.id=i.staff_id`;
-export async function admin({db,me,path,url,body,post,send,fail,hash,piasters,ip}){
+export async function admin({db,me,path,url,body,post,send,fail,hash,piasters,ip,xff}){
  const page=Math.min(1e6,Math.max(1,parseInt(url.searchParams.get('page'))||1)),meta=n=>({page,total:n,pages:Math.max(1,Math.ceil(n/25))});
  const all=async(s,p)=>(await db.query(s,p)).rows, q=k=>url.searchParams.get(k)||null, done=(v={})=>send(200,v);
  switch((post?'POST ':'GET ')+path.slice('/api/admin/'.length)){
- case 'GET ip':return done({ip});
+ case 'GET ip':return done({ip,forwardedFor:xff});
  case 'GET staff':return done(await all('select s.id,s.username,s.role,s.is_active,b.name branch from staff s left join branches b on b.id=s.branch_id order by s.id'));
  case 'POST staff':{const u=String(body.username??'').trim(),pw=String(body.password??''),cashier=body.role==='cashier';
   if(!/^[\w.-]{3,40}$/.test(u)||pw.length<10||!['admin','cashier'].includes(body.role)||(cashier&&!(Number(body.branchId)>0&&Number.isInteger(Number(body.branchId)))))bad();

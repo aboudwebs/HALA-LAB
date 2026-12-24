@@ -48,14 +48,14 @@ export function app(db){
     lim.hit(ka,W);
     const s=await one('select id,password_hash from staff where username=$1 and is_active',[u]);
     if(!verify(String(body.password??''),s?.password_hash??dummy)||!s)return fail(401,'bad_login');
-    lim.clear(kp);lim.undo(ki);lim.undo(ka);const t=crypto.randomBytes(32).toString('base64url');
+    lim.clear(kp);lim.clear(ka);lim.undo(ki);const t=crypto.randomBytes(32).toString('base64url');
     await db.query("insert into sessions values($1,$2,now()+interval '8 hours')",[sha(t),s.id]);
     return send(200,{},{'set-cookie':`s=${t}; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800${prod?'; Secure':''}`});
    }
    const t=/(?:^|; )s=([\w-]+)/.exec(req.headers.cookie??'')?.[1];
    const me=t&&await one('select s.id,s.role,s.branch_id,s.username from sessions x join staff s on s.id=x.staff_id where x.token_hash=$1 and x.expires_at>now() and s.is_active',[sha(t)]);
    if(!me)return fail(401,'unauthenticated');
-   if(path.startsWith('/api/admin/')){if(me.role!=='admin')return fail(403,'forbidden');return await admin({db,me,path,url,body,post:req.method==='POST',send,fail,hash,piasters,ip:clientIp(req,hops)})}
+   if(path.startsWith('/api/admin/')){if(me.role!=='admin')return fail(403,'forbidden');return await admin({db,me,path,url,body,post:req.method==='POST',send,fail,hash,piasters,ip:clientIp(req,hops),xff:String(req.headers['x-forwarded-for']??'')})}
    if(post('/api/logout')){await db.query('delete from sessions where token_hash=$1',[sha(t)]);return send(200,{})}
    if(path==='/api/me'){const {rows}=await db.query('select id,name from branches where is_active and ($1::int is null or id=$1) order by id',[me.role==='admin'?null:me.branch_id]);return send(200,{username:me.username,role:me.role,branches:rows})}
    if(path==='/api/customers'){

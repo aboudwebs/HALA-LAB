@@ -1,3 +1,4 @@
+import {isIP} from 'node:net';
 export function limiter(now=Date.now){
  const m=new Map();let next=0;
  const sweep=()=>{const t=now();if(t<next)return;next=t+60000;for(const [k,e] of m)if(e.until<=t)m.delete(k)};
@@ -11,4 +12,5 @@ const net=ip=>{if(ip.startsWith('::ffff:'))return ip.slice(7);if(!ip.includes(':
 // لا يُقرأ X-Forwarded-For إلا بعدد الوسطاء الموثوقين، ومن اليمين
 export function clientIp(req,hops){
  const chain=String(req.headers['x-forwarded-for']??'').split(',').map(s=>s.trim()).filter(Boolean);
- return net(String(hops>0&&chain.length>=hops?chain[chain.length-hops]:req.socket.remoteAddress))}
+ const picked=hops>0&&chain.length>=hops?chain[chain.length-hops]:'';
+ return net(isIP(picked)?picked:String(req.socket.remoteAddress))}
