@@ -55,7 +55,7 @@ export function customerApp(db){
     const c=s&&await one('select c.id,c.name,c.member_no,c.qr_token from customer_sessions x join customers c on c.id=x.customer_id where x.token_hash=$1 and x.expires_at>now() and c.is_active',[sha(s)]);
     if(!c)return fail(401,'no_card');
     const {balance}=await one('select coalesce(sum(amount),0) balance from cashback_ledger where customer_id=$1',[c.id]);
-    return send(200,{url:createSaveUrl(c,balance)});
+    return send(200,{url:await createSaveUrl(c,balance)});
    }
    if(req.method==='GET'&&path==='/api/card'){
     const s=/(?:^|; )c=([\w-]+)/.exec(req.headers.cookie??'')?.[1];
