@@ -12,8 +12,8 @@ const dummy=hash('dummy'), prod=isProd(process.env);
 export const piasters=s=>{const m=/^(\d{1,9})(?:\.(\d{1,2}))?$/.exec(String(s).trim());if(!m)throw new Error('bad_amount');return Number(m[1])*100+Number((m[2]??'').padEnd(2,'0'))};
 export async function openDb(){
  const cfg=dbConfig(process.env);
- if(cfg){const {default:pg}=await import('pg');const pool=new pg.Pool(cfg);await pool.query('select 1');return pool}
- const {PGlite}=await import('@electric-sql/pglite');const db=new PGlite();for(const n of ['schema','002_admin','003_password','004_supabase','005_security'])await db.exec(read('./db/'+n+'.sql'));
+ if(cfg){const {default:pg}=await import('pg');const pool=new pg.Pool(cfg);pool.on('error',e=>console.error('db pool:',e.message));await pool.query('select 1');return pool}
+ const {PGlite}=await import('@electric-sql/pglite');const db=new PGlite();for(const n of ['schema','002_admin','003_password','004_supabase','005_security','006_hardening'])await db.exec(read('./db/'+n+'.sql'));
  const pw=process.env.DEV_PASSWORD;
  if(pw){await db.query("insert into branches(name) values('فرع تجريبي')");
   await db.query("insert into staff(username,password_hash,role,branch_id) values('admin',$1,'admin',null),('cashier',$1,'cashier',1)",[hash(pw)]);
@@ -22,7 +22,7 @@ export async function openDb(){
 export function app(db){
  const lim=limiter(), hops=proxyHops(process.env), one=async(s,p)=>(await db.query(s,p)).rows[0];
  return http.createServer(async(req,res)=>{
-  const send=(code,body,extra={},type='application/json')=>{res.writeHead(code,{'content-type':type+'; charset=utf-8','x-robots-tag':'noindex, nofollow','cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer','content-security-policy':"default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; frame-ancestors 'none'",...extra});res.end(type==='application/json'?JSON.stringify(body):body)};
+  const send=(code,body,extra={},type='application/json')=>{res.writeHead(code,{'content-type':type+'; charset=utf-8','x-robots-tag':'noindex, nofollow','cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer','content-security-policy':"default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",...(prod&&{'strict-transport-security':'max-age=31536000'}),...extra});res.end(type==='application/json'?JSON.stringify(body):body)};
   const fail=(code,error)=>send(code,{error});
   try{
    const url=new URL(req.url,'http://x'), path=url.pathname;
@@ -30,15 +30,17 @@ export function app(db){
     if(path==='/')return send(200,read('./public/index.html'),{},'text/html');
     if(path==='/admin')return send(200,read('./public/admin.html'),{},'text/html');
     if(path==='/admin.js')return send(200,read('./public/admin.js'),{},'text/javascript');
+    if(path==='/jsqr.js')return send(200,read('./node_modules/jsqr/dist/jsQR.js'),{},'text/javascript');
     if(path==='/app.js')return send(200,read('./public/app.js'),{},'text/javascript');
     if(path==='/robots.txt')return send(200,'User-agent: *\nDisallow: /\n',{},'text/plain');
    }
    let body={};
    if(req.method==='POST'){
     const o=req.headers.origin;
-    if(req.headers['content-type']!=='application/json'||(o&&new URL(o).host!==req.headers.host))return fail(403,'forbidden');
-    let raw='';for await(const c of req){raw+=c;if(raw.length>10000)return fail(413,'too_large')}
-    body=JSON.parse(raw);
+    if(req.headers['content-type']!=='application/json'||(o&&(!URL.canParse(o)||new URL(o).host!==req.headers.host)))return fail(403,'forbidden');
+    const parts=[];let size=0;for await(const c of req){size+=c.length;if(size>10000)return fail(413,'too_large');parts.push(c)}
+    body=null;try{body=JSON.parse(Buffer.concat(parts).toString())}catch{}
+    if(!body||typeof body!=='object')return fail(400,'bad_input');
    }
    const post=p=>req.method==='POST'&&path===p;
    if(post('/api/login')){
@@ -90,6 +92,7 @@ export function app(db){
    if(['bad_input','self_change','not_found','not_reversible','reason_required','bad_amount','bad_phone','inactive_branch','inactive_customer'].includes(m))return fail(400,m);
    if(/duplicate key/.test(m))return fail(409,'duplicate');
    if(/check constraint/.test(m))return fail(400,'invalid_amounts');
+   if(/^(22|23503)/.test(e.code??''))return fail(400,'bad_input');
    console.error(m);fail(500,'server_error')}
  })}
 if(process.argv[1]===fileURLToPath(import.meta.url))app(await openDb()).listen(process.env.PORT||3000,()=>console.log('http://localhost:'+(process.env.PORT||3000)));

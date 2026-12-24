@@ -20,8 +20,10 @@
 - `CUSTOMER_URL` رابط خدمة العملاء
 - `TRUSTED_PROXY_HOPS` عدد الوسطاء الموثوقين (على Render: 3)
 
+    TEST_PG_URL=postgres://...@localhost/hala_test npm run test:pg   # تزامن وصلاحيات على قاعدة محلية فارغة
+
 ## Supabase
-1. طبّق بالترتيب: `db/schema.sql`، `002`، `003`، `004`، `005` (كل ملف مرة واحدة).
+1. طبّق بالترتيب: `db/schema.sql`، `002`، `003`، `004`، `005`، `006` (كل ملف مرة واحدة).
 2. استخدم رابط Session pooler، ونزّل شهادة CA من لوحة Supabase.
 3. أنشئ أول مدير: `ADMIN_USER=... ADMIN_PASSWORD=... npm run setup -- "اسم الفرع"` مع متغيرات الإنتاج.
 

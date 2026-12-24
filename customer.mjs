@@ -11,7 +11,7 @@ export function customerApp(db){
  const lim=limiter(), hops=proxyHops(process.env), one=async(s,p)=>(await db.query(s,p)).rows[0];
  const over=(k,max)=>lim.hit(k,6e5)>max;
  return http.createServer(async(req,res)=>{
-  const send=(code,body,extra={},type='application/json')=>{res.writeHead(code,{'content-type':type+'; charset=utf-8','x-robots-tag':'noindex, nofollow','cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer','content-security-policy':"default-src 'self'; img-src data:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; frame-ancestors 'none'",...extra});res.end(type==='application/json'?JSON.stringify(body):body)};
+  const send=(code,body,extra={},type='application/json')=>{res.writeHead(code,{'content-type':type+'; charset=utf-8','x-robots-tag':'noindex, nofollow','cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer','content-security-policy':"default-src 'self'; img-src data:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",...(prod&&{'strict-transport-security':'max-age=31536000'}),...extra});res.end(type==='application/json'?JSON.stringify(body):body)};
   const fail=(code,error)=>send(code,{error});
   try{
    const path=new URL(req.url,'http://x').pathname;
@@ -22,9 +22,11 @@ export function customerApp(db){
    }
    if(req.method==='POST'&&(path==='/api/join'||path==='/api/recover')){
     const o=req.headers.origin;
-    if(req.headers['content-type']!=='application/json'||(o&&new URL(o).host!==req.headers.host))return fail(403,'forbidden');
-    let raw='';for await(const c of req){raw+=c;if(raw.length>2000)return fail(413,'too_large')}
-    const b=JSON.parse(raw), name=String(b.name??'').trim(), token=sha(String(b.token??''));
+    if(req.headers['content-type']!=='application/json'||(o&&(!URL.canParse(o)||new URL(o).host!==req.headers.host)))return fail(403,'forbidden');
+    const parts=[];let size=0;for await(const c of req){size+=c.length;if(size>2000)return fail(413,'too_large');parts.push(c)}
+    let b=null;try{b=JSON.parse(Buffer.concat(parts).toString())}catch{}
+    if(!b||typeof b!=='object')return fail(400,'bad_input');
+    const name=String(b.name??'').trim(), token=sha(String(b.token??''));
     const ip=clientIp(req,hops);
     if(over('ip:'+ip,10)||over('t:'+token,100))return fail(429,'too_many');
     if(path==='/api/recover'){
@@ -32,7 +34,7 @@ export function customerApp(db){
      if(!id)return fail(403,'bad_recovery');
      return send(200,{recovery:r},{'set-cookie':cookie(s)});
     }
-    if(name.length<2||name.length>100||String(b.key??'').length<16)return fail(400,'bad_name');
+    if(name.length<2||name.length>100||typeof b.key!=='string'||b.key.length<16)return fail(400,'bad_name');
     const mobile=phone(b.phone);
     let id;
     for(let i=0;!id;i++){

@@ -10,6 +10,9 @@ export async function admin({db,me,path,url,body,post,send,fail,hash,piasters,ip
  const all=async(s,p)=>(await db.query(s,p)).rows, q=k=>url.searchParams.get(k)||null, done=(v={})=>send(200,v);
  switch((post?'POST ':'GET ')+path.slice('/api/admin/'.length)){
  case 'GET ip':return done({ip,forwardedFor:xff});
+ case 'GET audit':{const src=`(select created_at,staff_id,action,details from audit_log union all select created_at,staff_id,'recovery_'||event,jsonb_build_object('customer',customer_id) from recovery_log) a`;
+  const [{n}]=await all('select count(*)::int n from '+src);
+  return done({...meta(n),rows:await all(`select a.created_at as happened,s.username,a.action,a.details from ${src} left join staff s on s.id=a.staff_id order by a.created_at desc limit 25 offset ${(page-1)*25}`)})}
  case 'GET staff':return done(await all('select s.id,s.username,s.role,s.is_active,b.name branch from staff s left join branches b on b.id=s.branch_id order by s.id'));
  case 'POST staff':{const u=String(body.username??'').trim(),pw=String(body.password??''),cashier=body.role==='cashier';
   if(!/^[\w.-]{3,40}$/.test(u)||pw.length<10||!['admin','cashier'].includes(body.role)||(cashier&&!(Number(body.branchId)>0&&Number.isInteger(Number(body.branchId)))))bad();
@@ -38,7 +41,7 @@ export async function admin({db,me,path,url,body,post,send,fail,hash,piasters,ip
    (select coalesce(sum(amount),0) from cashback_ledger) balances from customers`);
   return done({rows,stats,...meta(n)})}
  case 'GET customer':{const id=q('id');
-  const [c]=await all('select c.name,c.member_no,c.qr_token,c.is_active,b.name branch from customers c join branches b on b.id=c.branch_id where c.id=$1',[id]);
+  const [c]=await all(`select c.name,c.member_no,c.qr_token,c.is_active,b.name branch,(c.created_at at time zone 'Africa/Cairo')::date::text joined from customers c join branches b on b.id=c.branch_id where c.id=$1`,[id]);
   if(!c)return fail(404,'not_found');const {qr_token,...info}=c;
   return done({...info,qr:await QRCode.toDataURL(qr_token,{margin:2,width:320}),invoices:await all(INV+' where i.customer_id=$1 order by i.id desc limit 50',[id]),
    ...(await all('select coalesce(sum(amount),0) balance,(select count(*)::int from invoices where customer_id=$1) "invoiceCount" from cashback_ledger where customer_id=$1',[id]))[0],

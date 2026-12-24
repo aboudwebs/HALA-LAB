@@ -5,10 +5,12 @@
   "start": "node server.mjs",
   "start:customer": "node customer.mjs",
   "dev": "node dev.mjs",
-  "test": "node db/test.mjs && node test.mjs && node test-customer.mjs && node test-recovery.mjs && node test-admin.mjs && node test-security.mjs",
+  "test": "node db/test.mjs && node test.mjs && node test-customer.mjs && node test-recovery.mjs && node test-admin.mjs && node test-security.mjs && node test-review.mjs",
+  "test:pg": "node test-pg.mjs",
   "setup": "node scripts/setup.mjs"
  },
  "dependencies": {
+  "jsqr": "1.4.0",
   "pg": "8.13.1",
   "qrcode": "1.5.4"
  },

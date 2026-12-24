@@ -20,7 +20,7 @@ async function invoice(id){const i=await api('invoice?id='+id),reason=input('rea
  show(el('h1',{textContent:i.no+' · '+STATUS[i.status]}),cards([['العميل',i.customer],['قيمة الفاتورة',money(i.gross)],['الخصم',money(i.discount)],['المدفوع',money(i.paid)],['النسبة',i.rate_bps/100+'%'],['الكاش باك',money(i.cashback)],['الفرع',i.branch],['الموظف',i.staff],['التاريخ',i.date]]),
   i.status==='paid'?el('div',{className:'filters'},reason,rev('cancelled','إلغاء الفاتورة'),rev('refunded','استرداد الفاتورة')):null)}
 async function customer(id){const c=await api('customer?id='+id);
- show(el('h1',{textContent:c.name}),cards([['رقم العضوية',c.member_no],['رصيد الكاش باك',money(c.balance)],['عدد الفواتير',c.invoiceCount],['الفرع',c.branch],['الحالة',c.is_active?'نشط':'غير نشط']]),
+ show(el('h1',{textContent:c.name}),cards([['رقم العضوية',c.member_no],['رصيد الكاش باك',money(c.balance)],['عدد الفواتير',c.invoiceCount],['الفرع',c.branch],['تاريخ التسجيل',c.joined],['الحالة',c.is_active?'نشط':'غير نشط']]),
   el('img',{src:c.qr,alt:'QR العضوية'}),el('h2',{textContent:'آخر 50 فاتورة'}),invTable(c.invoices),el('h2',{textContent:'آخر 50 حركة كاش باك'}),
   table(['التاريخ','الحركة','المبلغ'],c.ledger.map(l=>[l.date,l.kind==='earn'?'مكتسب':'عكسية',money(l.amount)])))}
 const pager=(d,go)=>el('div',{className:'filters'},d.page>1?btn('السابق',()=>go(d.page-1)):null,el('span',{textContent:`صفحة ${d.page} من ${d.pages} (${d.total})`}),d.page<d.pages?btn('التالي',()=>go(d.page+1)):null);
@@ -49,5 +49,6 @@ const views={
  'الموظفون':async()=>{const list=await api('staff'),again=()=>views['الموظفون']();
   show(el('h1',{textContent:'الموظفون والصلاحيات'}),form('إنشاء حساب',async f=>{await api('staff',f);await again()},input('username','اسم المستخدم (إنجليزي)'),input('password','كلمة المرور (10+)','password'),select('role',[['cashier','كاشير'],['admin','مدير']]),select('branchId',await branchList('اختر الفرع'))),
    table(['المستخدم','الدور','الفرع','الحالة','','كلمة المرور'],list.map(s=>[s.username,s.role==='admin'?'مدير':'كاشير',s.branch??'—',s.is_active?'نشط':'معطل',btn(s.is_active?'تعطيل':'إعادة تفعيل',async()=>{await api('staff-active',{id:s.id,active:!s.is_active});await again()}),(()=>{const p=input('password','كلمة مرور جديدة','password');return el('span',{},p,btn('تغيير',async()=>{await api('staff-password',{id:s.id,password:p.value});p.value='';say('تم تغيير كلمة المرور.')}))})()])))}};
+views['سجل التدقيق']=async()=>{const out=el('div');const load=async p=>{const d=await api('audit?page='+p);out.replaceChildren(table(['الوقت','الموظف','العملية','التفاصيل'],d.rows.map(r=>[new Date(r.happened).toLocaleString('en-GB'),r.username??'العميل',r.action,JSON.stringify(r.details)])),pager(d,load))};show(el('h1',{textContent:'سجل التدقيق'}),out);await load(1)};
 const menu={'الرئيسية':()=>report(true),...views,'التقارير':()=>report(false)};
 $('nav').append(...Object.entries(menu).map(([t,fn])=>btn(t,fn)));run(menu['الرئيسية'])();
