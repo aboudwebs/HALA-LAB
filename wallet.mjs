@@ -12,7 +12,7 @@ function sign(claims,key){
 const ids=id=>({classId:issuer()+'.hala_lab_loyalty',objectId:issuer()+'.customer_'+id});
 const amount=n=>(Number(n||0)/100).toFixed(2)+' ج.م';
 function classData(){
- return {id:issuer()+'.hala_lab_loyalty',issuerName:'معامل هلا',programName:'معامل هلا',programLogo:{sourceUri:{uri:base()+'/wallet/logo.jpg'},contentDescription:{defaultValue:{language:'ar',value:'شعار معامل هلا'}}},hexBackgroundColor:'#1B2456'};
+ return {id:issuer()+'.hala_lab_loyalty',issuerName:'معامل هلا',programName:'معامل هلا',reviewStatus:'UNDER_REVIEW',programLogo:{sourceUri:{uri:base()+'/wallet/logo.jpg'},contentDescription:{defaultValue:{language:'ar',value:'شعار معامل هلا'}}},hexBackgroundColor:'#1B2456'};
 }
 function objectData(c,balance){
  const {classId,objectId}=ids(c.id);
