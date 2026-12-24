@@ -1,5 +1,6 @@
 import crypto from 'node:crypto'; import QRCode from 'qrcode';
 import {isProd} from './config.mjs';
+import {syncLoyaltyObject} from './wallet.mjs';
 const bad=()=>{throw new Error('bad_input')};
 const NO="'INV-'||extract(year from i.created_at)::int||'-'||lpad(i.id::text,greatest(4,length(i.id::text)),'0') no";
 const DAY="(i.created_at at time zone 'Africa/Cairo')::date";
@@ -55,7 +56,8 @@ export async function admin({db,me,path,url,body,post,send,fail,hash,piasters,ip
   return done({stats,...meta(stats.total),truncated:every&&stats.total>10000,rows:await all(INV+w+' order by i.id desc limit '+(every?10000:25)+' offset '+(every?0:(page-1)*25),p)})}
  case 'GET invoice':{const [i]=await all(INV+' where i.id=$1',[q('id')]);return i?done(i):fail(404,'not_found')}
  case 'POST reverse':if(!['cancelled','refunded'].includes(body.status))bad();
-  await db.query('select reverse_invoice($1,$2,$3,$4)',[body.id,me.id,body.status,body.reason??'']);return done();
+  await db.query('select reverse_invoice($1,$2,$3,$4)',[body.id,me.id,body.status,body.reason??'']);
+  const row=await all('select customer_id from invoices where id=$1',[body.id]);if(row[0])await syncLoyaltyObject(db,row[0].customer_id);return done();
  case 'GET rate':return done(await all("select r.rate_bps,s.username,r.created_at::date::text date from cashback_rates r left join staff s on s.id=r.set_by order by r.id desc limit 50"));
  case 'POST rate':{const bps=piasters(body.percent);if(bps>10000)bad();await db.query('select set_rate($1,$2)',[me.id,bps]);return done()}
  case 'POST staff-password':{const pw=String(body.password??'');if(pw.length<10)bad();await db.query('select set_staff_password($1,$2,$3)',[me.id,body.id,hash(pw)]);return done()}
